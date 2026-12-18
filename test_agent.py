@@ -4,7 +4,7 @@ import unittest
 import urllib.request
 from unittest.mock import patch
 
-from agent import SCENARIOS, diagnose, evaluate, mock_llm, muse_llm, run
+from agent import SCENARIOS, diagnose, evaluate, llm, mock_llm, muse_llm, run
 
 BY_ID = {s["id"]: s for s in SCENARIOS}
 
@@ -60,6 +60,20 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(seen["body"]["model"], "muse-spark-1.3")
         self.assertTrue(d["llm_ok"])
         self.assertEqual(d["cause"], "bad_deploy")
+        self.assertEqual(seen["body"]["messages"][0]["content"][:10],
+                         "You diagno")
+
+    def test_llm_prompt_returns_text(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self):
+                return json.dumps({"choices": [{"message":
+                    {"content": "Muse is working"}}]}).encode()
+        with patch.dict(os.environ, {"MODEL_API_KEY": "test-key"}), \
+                patch.object(urllib.request, "urlopen",
+                             lambda req, timeout=None: FakeResponse()):
+            self.assertEqual(llm("say hi"), "Muse is working")
 
 
 if __name__ == "__main__":

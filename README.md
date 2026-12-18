@@ -31,6 +31,7 @@ diagnose (LLM) -> decide (guardrails) -> act & verify -> learn
 ## Run it
 
 ```bash
+python3 agent.py check           # verify the live Muse call (needs key)
 python3 agent.py demo            # mock LLM, offline, no key needed
 python3 agent.py eval            # score decisions vs expected lanes
 python3 -m unittest -v           # tests
@@ -43,6 +44,13 @@ cp .env.example .env             # paste your MODEL_API_KEY into .env
 python3 agent.py demo            # auto-detects the key and uses Muse
                                  # (muse-spark-1.3; set MUSE_MODEL to change)
 python3 agent.py demo --llm mock     # or force the offline mock
+```
+
+The whole LLM integration is one function — use it directly too:
+
+```python
+from agent import llm
+print(llm("Say hello in one line"))
 ```
 
 Get a Model API key from the dashboard at

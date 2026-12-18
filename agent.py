@@ -17,7 +17,7 @@ LLM modes:
           OpenAI-compatible Chat Completions, model muse-spark-1.3
   mock    offline stand-in, same JSON shape (default without a key)
 
-Usage:  python3 agent.py [demo|eval] [--llm muse|mock]
+Usage:  python3 agent.py [demo|eval|check] [--llm muse|mock]
 """
 import argparse
 import json
@@ -93,21 +93,35 @@ def mock_llm(incident, lessons):
             "evidence": list(range(len(incident["signals"])))}
 
 
-def muse_llm(incident, lessons):
-    """One real Muse call via Meta Model API (OpenAI-compatible)."""
+def llm(prompt):
+    """Send a prompt to Muse (Meta Model API), return its text reply.
+
+        from agent import llm
+        print(llm("Say hello in one line"))
+
+    Key from .env (MODEL_API_KEY); model from MUSE_MODEL,
+    default muse-spark-1.3. Raises on HTTP/network errors.
+    """
+    load_env()
     key = os.environ["MODEL_API_KEY"]
     model = os.environ.get("MUSE_MODEL", "muse-spark-1.3")
     req = urllib.request.Request(
         "https://api.meta.ai/v1/chat/completions",
         data=json.dumps({"model": model, "temperature": 0,
-                         "response_format": {"type": "json_object"},
                          "messages": [{"role": "user",
-                                       "content": prompt_for(incident, lessons)}]}).encode(),
+                                       "content": prompt}]}).encode(),
         headers={"Authorization": f"Bearer {key}",
                  "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         data = json.loads(r.read())
-    return json.loads(data["choices"][0]["message"]["content"])
+    return data["choices"][0]["message"]["content"]
+
+
+def muse_llm(incident, lessons):
+    """Diagnose one incident with Muse; returns the parsed JSON."""
+    reply = llm(prompt_for(incident, lessons)).strip()
+    reply = reply.removeprefix("```json").removeprefix("```").removesuffix("```")
+    return json.loads(reply)
 
 
 
@@ -210,16 +224,22 @@ def main(argv=None):
     load_env()
     parser = argparse.ArgumentParser()
     parser.add_argument("command", nargs="?", default="demo",
-                        choices=["demo", "eval"])
+                        choices=["demo", "eval", "check"])
     parser.add_argument("--llm", choices=["muse", "mock"],
                         default="muse" if os.environ.get("MODEL_API_KEY") else "mock")
     args = parser.parse_args(argv)
-    if args.llm == "muse" and not os.environ.get("MODEL_API_KEY"):
-        sys.exit("MODEL_API_KEY not set. Copy .env.example to .env and add "
-                 "your key, or run with --llm mock.")
+    if args.command == "check" or args.llm == "muse":
+        if not os.environ.get("MODEL_API_KEY"):
+            sys.exit("MODEL_API_KEY not set. Copy .env.example to .env and "
+                     "add your key, or run with --llm mock.")
+    if args.command == "check":  # verify the live Muse call end to end
+        print("calling Muse (muse-spark-1.3) via Meta Model API...")
+        print("response:", llm("Reply with exactly this text and nothing "
+                               "else: Muse is working"))
+        return 0
     print(f"LLM: {args.llm}")
-    llm = muse_llm if args.llm == "muse" else mock_llm
-    demo(llm) if args.command == "demo" else evaluate(llm)
+    proposer = muse_llm if args.llm == "muse" else mock_llm
+    demo(proposer) if args.command == "demo" else evaluate(proposer)
     return 0
 
 
