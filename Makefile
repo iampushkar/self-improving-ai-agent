@@ -1,7 +1,9 @@
-.PHONY: demo eval test
+.PHONY: check demo eval test
+check:
+	python3 main.py check
 demo:
-	python3 agent.py demo
+	python3 main.py demo
 eval:
-	python3 agent.py eval
+	python3 main.py eval
 test:
 	python3 -m unittest -v

@@ -4,24 +4,27 @@ import unittest
 import urllib.request
 from unittest.mock import patch
 
-from agent import SCENARIOS, diagnose, evaluate, llm, mock_llm, muse_llm, run
+from agent import diagnose, mock_proposer, muse_proposer, run
+from llm import llm
+from main import evaluate
+from scenarios import SCENARIOS
 
 BY_ID = {s["id"]: s for s in SCENARIOS}
 
 
 class TestAgent(unittest.TestCase):
     def test_scenarios(self):
-        self.assertEqual(evaluate(mock_llm), len(SCENARIOS))
+        self.assertEqual(evaluate(mock_proposer), len(SCENARIOS))
 
     def test_self_improvement(self):
         lessons, checkout = [], BY_ID["checkout-dependency"]
-        self.assertEqual(run(checkout, lessons, mock_llm)["lane"], "suggest")
-        run(checkout, lessons, mock_llm, human_approves=True)
-        self.assertEqual(run(checkout, lessons, mock_llm)["lane"], "auto")
+        self.assertEqual(run(checkout, lessons, mock_proposer)["lane"], "suggest")
+        run(checkout, lessons, mock_proposer, human_approves=True)
+        self.assertEqual(run(checkout, lessons, mock_proposer)["lane"], "auto")
 
     def test_no_lesson_from_self_clearing(self):
         lessons = []
-        run(BY_ID["self-clearing"], lessons, mock_llm)
+        run(BY_ID["self-clearing"], lessons, mock_proposer)
         self.assertEqual(lessons, [])
 
     def test_bad_llm_output_is_rejected(self):
@@ -38,7 +41,7 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(trace["lane"], "escalate")
 
 
-    def test_muse_llm_request_shape(self):
+    def test_muse_request_shape(self):
         seen = {}
         class FakeResponse:
             def __enter__(self): return self
@@ -54,7 +57,7 @@ class TestAgent(unittest.TestCase):
             return FakeResponse()
         with patch.dict(os.environ, {"MODEL_API_KEY": "test-key"}), \
                 patch.object(urllib.request, "urlopen", fake_urlopen):
-            d = diagnose(BY_ID["payments-0200"], [], muse_llm)
+            d = diagnose(BY_ID["payments-0200"], [], muse_proposer)
         self.assertEqual(seen["url"], "https://api.meta.ai/v1/chat/completions")
         self.assertEqual(seen["auth"], "Bearer test-key")
         self.assertEqual(seen["body"]["model"], "muse-spark-1.3")
