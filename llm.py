@@ -9,6 +9,7 @@ defaulting to muse-spark-1.3. No SDK, no dependencies.
 """
 import json
 import os
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -31,8 +32,9 @@ def load_env():
 def llm(prompt):
     """Send a prompt to Muse, return its text reply.
 
-    Raises KeyError if MODEL_API_KEY is not set, and urllib errors
-    on HTTP/network failure -- callers decide how to handle those.
+    Raises KeyError if MODEL_API_KEY is not set, RuntimeError with
+    the API's own error message on HTTP failure (e.g. 402 = billing
+    issue / no payment method), urllib errors on network failure.
     """
     load_env()
     request = urllib.request.Request(
@@ -47,6 +49,13 @@ def llm(prompt):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = json.loads(response.read())
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode(errors="replace").strip()
+        hint = (" -- add a payment method / check balance at "
+                "https://dev.meta.ai/billing" if error.code == 402 else "")
+        raise RuntimeError(
+            f"Meta Model API HTTP {error.code}: {detail}{hint}") from error
     return data["choices"][0]["message"]["content"]

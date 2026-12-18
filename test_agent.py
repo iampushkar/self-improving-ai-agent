@@ -1,6 +1,8 @@
 import json
 import os
 import unittest
+import io
+import urllib.error
 import urllib.request
 from unittest.mock import patch
 
@@ -77,6 +79,19 @@ class TestAgent(unittest.TestCase):
                 patch.object(urllib.request, "urlopen",
                              lambda req, timeout=None: FakeResponse()):
             self.assertEqual(llm("say hi"), "Muse is working")
+
+
+    def test_llm_402_explains_billing(self):
+        def fake_urlopen(req, timeout=None):
+            raise urllib.error.HTTPError(
+                req.full_url, 402, "Payment Required", {},
+                io.BytesIO(b'{"error": "billing issue"}'))
+        with patch.dict(os.environ, {"MODEL_API_KEY": "test-key"}), \
+                patch.object(urllib.request, "urlopen", fake_urlopen):
+            with self.assertRaises(RuntimeError) as caught:
+                llm("say hi")
+        self.assertIn("402", str(caught.exception))
+        self.assertIn("dev.meta.ai/billing", str(caught.exception))
 
 
 if __name__ == "__main__":
