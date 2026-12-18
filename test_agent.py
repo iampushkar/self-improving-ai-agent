@@ -1,6 +1,10 @@
+import json
+import os
 import unittest
+import urllib.request
+from unittest.mock import patch
 
-from agent import SCENARIOS, diagnose, evaluate, mock_llm, run
+from agent import SCENARIOS, diagnose, evaluate, mock_llm, muse_llm, run
 
 BY_ID = {s["id"]: s for s in SCENARIOS}
 
@@ -32,6 +36,30 @@ class TestAgent(unittest.TestCase):
                                             "confidence": 1.0, "evidence": [0, 1, 2]}
         trace = run(BY_ID["schema-migration"], [], shouty)
         self.assertEqual(trace["lane"], "escalate")
+
+
+    def test_muse_llm_request_shape(self):
+        seen = {}
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content":
+                    '{"cause": "bad_deploy", "confidence": 0.91,'
+                    ' "evidence": [0, 1, 2]}'}}]}).encode()
+        def fake_urlopen(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["auth"] = req.headers.get("Authorization")
+            seen["body"] = json.loads(req.data)
+            return FakeResponse()
+        with patch.dict(os.environ, {"MODEL_API_KEY": "test-key"}), \
+                patch.object(urllib.request, "urlopen", fake_urlopen):
+            d = diagnose(BY_ID["payments-0200"], [], muse_llm)
+        self.assertEqual(seen["url"], "https://api.meta.ai/v1/chat/completions")
+        self.assertEqual(seen["auth"], "Bearer test-key")
+        self.assertEqual(seen["body"]["model"], "muse-spark-1.3")
+        self.assertTrue(d["llm_ok"])
+        self.assertEqual(d["cause"], "bad_deploy")
 
 
 if __name__ == "__main__":

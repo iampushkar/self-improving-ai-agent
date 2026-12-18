@@ -13,11 +13,13 @@ the agent measurably improves: watch the checkout case go
 suggest -> (human approves) -> auto in `python3 agent.py demo`.
 
 LLM modes:
-  mock    offline stand-in, same JSON shape (default without a key)
+  muse    Meta Model API (default when MODEL_API_KEY is set in .env);
+          OpenAI-compatible Chat Completions, model muse-spark-1.3
   gemini  real Gemini call; key from .env (GEMINI_API_KEY), via the
           google-genai library if installed, else the REST API directly
+  mock    offline stand-in, same JSON shape (default without a key)
 
-Usage:  python3 agent.py [demo|eval] [--llm mock|gemini]
+Usage:  python3 agent.py [demo|eval] [--llm muse|gemini|mock]
 """
 import argparse
 import json
@@ -69,8 +71,18 @@ def load_env():
                 os.environ.setdefault(k.strip(), v.strip().strip("'\""))
 
 
+def prompt_for(incident, lessons):
+    return (
+        "You diagnose production incidents. Reply ONLY with JSON: "
+        '{"cause": one of ' + str(sorted(CAUSES)) +
+        ', "confidence": 0..1, "evidence": [signal indexes that support it]}.\n'
+        f"Lessons from past incidents: {json.dumps(lessons)}\n"
+        f"Alert: {incident['alert']}\nSignals:\n" +
+        "\n".join(f"{i}. [{s}] {t}" for i, (s, t) in enumerate(incident["signals"])))
+
+
 def mock_llm(incident, lessons):
-    """Offline stand-in with the same JSON shape as the Gemini response."""
+    """Offline stand-in with the same JSON shape as a real LLM response."""
     text = " ".join(s[1] for s in incident["signals"]).lower()
     cause = ("schema_change" if "column" in text or "migration" in text else
              "transient" if "blip" in text else
@@ -83,15 +95,26 @@ def mock_llm(incident, lessons):
             "evidence": list(range(len(incident["signals"])))}
 
 
+def muse_llm(incident, lessons):
+    """One real Muse call via Meta Model API (OpenAI-compatible)."""
+    key = os.environ["MODEL_API_KEY"]
+    model = os.environ.get("MUSE_MODEL", "muse-spark-1.3")
+    req = urllib.request.Request(
+        "https://api.meta.ai/v1/chat/completions",
+        data=json.dumps({"model": model, "temperature": 0,
+                         "response_format": {"type": "json_object"},
+                         "messages": [{"role": "user",
+                                       "content": prompt_for(incident, lessons)}]}).encode(),
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = json.loads(r.read())
+    return json.loads(data["choices"][0]["message"]["content"])
+
+
 def gemini_llm(incident, lessons):
     """One real Gemini call. Returns the model's parsed JSON."""
-    prompt = (
-        "You diagnose production incidents. Reply ONLY with JSON: "
-        '{"cause": one of ' + str(sorted(CAUSES)) +
-        ', "confidence": 0..1, "evidence": [signal indexes that support it]}.\n'
-        f"Lessons from past incidents: {json.dumps(lessons)}\n"
-        f"Alert: {incident['alert']}\nSignals:\n" +
-        "\n".join(f"{i}. [{s}] {t}" for i, (s, t) in enumerate(incident["signals"])))
+    prompt = prompt_for(incident, lessons)
     key, model = os.environ["GEMINI_API_KEY"], \
         os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
     try:  # preferred: the official Gemini library, if installed
@@ -213,14 +236,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("command", nargs="?", default="demo",
                         choices=["demo", "eval"])
-    parser.add_argument("--llm", choices=["mock", "gemini"],
-                        default="gemini" if os.environ.get("GEMINI_API_KEY") else "mock")
+    default = ("muse" if os.environ.get("MODEL_API_KEY") else
+               "gemini" if os.environ.get("GEMINI_API_KEY") else "mock")
+    parser.add_argument("--llm", choices=["muse", "gemini", "mock"],
+                        default=default)
     args = parser.parse_args(argv)
-    if args.llm == "gemini" and not os.environ.get("GEMINI_API_KEY"):
-        sys.exit("GEMINI_API_KEY not set. Copy .env.example to .env and add "
-                 "your key, or run with --llm mock.")
+    for mode, var in [("muse", "MODEL_API_KEY"), ("gemini", "GEMINI_API_KEY")]:
+        if args.llm == mode and not os.environ.get(var):
+            sys.exit(f"{var} not set. Copy .env.example to .env and add "
+                     "your key, or run with --llm mock.")
     print(f"LLM: {args.llm}")
-    llm = gemini_llm if args.llm == "gemini" else mock_llm
+    llm = {"muse": muse_llm, "gemini": gemini_llm, "mock": mock_llm}[args.llm]
     demo(llm) if args.command == "demo" else evaluate(llm)
     return 0
 
