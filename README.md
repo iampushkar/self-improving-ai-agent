@@ -1,7 +1,7 @@
 # Self-Improving AI Agent
 
 The simplest possible self-improving agent, in one file (`agent.py`,
-~255 lines, no dependencies). Built for Interview Kickstart Week 4 —
+~230 lines, no dependencies). Built for Interview Kickstart Week 4 —
 *Self-Improving Agents: Evaluation & Verification Loops* — as an
 autonomous incident-response agent.
 
@@ -13,7 +13,7 @@ diagnose (LLM) -> decide (guardrails) -> act & verify -> learn
      └──────────── lessons feed the next diagnosis ─────────┘
 ```
 
-1. **Diagnose** — the LLM (Muse via Meta Model API, Gemini, or an offline mock) proposes a root
+1. **Diagnose** — the LLM (Muse via Meta Model API, or an offline mock) proposes a root
    cause + confidence + evidence as JSON. The response is validated:
    known causes only, evidence must exist. Bad output → `unknown`.
 2. **Decide** — deterministic guardrails pick **auto / suggest /
@@ -42,7 +42,6 @@ With a real LLM key — Muse (Meta Model API) is the default:
 cp .env.example .env             # paste your MODEL_API_KEY into .env
 python3 agent.py demo            # auto-detects the key and uses Muse
                                  # (muse-spark-1.3; set MUSE_MODEL to change)
-python3 agent.py demo --llm gemini   # or Gemini, if GEMINI_API_KEY is set
 python3 agent.py demo --llm mock     # or force the offline mock
 ```
 

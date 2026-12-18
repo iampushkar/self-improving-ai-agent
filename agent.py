@@ -15,11 +15,9 @@ suggest -> (human approves) -> auto in `python3 agent.py demo`.
 LLM modes:
   muse    Meta Model API (default when MODEL_API_KEY is set in .env);
           OpenAI-compatible Chat Completions, model muse-spark-1.3
-  gemini  real Gemini call; key from .env (GEMINI_API_KEY), via the
-          google-genai library if installed, else the REST API directly
   mock    offline stand-in, same JSON shape (default without a key)
 
-Usage:  python3 agent.py [demo|eval] [--llm muse|gemini|mock]
+Usage:  python3 agent.py [demo|eval] [--llm muse|mock]
 """
 import argparse
 import json
@@ -111,29 +109,6 @@ def muse_llm(incident, lessons):
         data = json.loads(r.read())
     return json.loads(data["choices"][0]["message"]["content"])
 
-
-def gemini_llm(incident, lessons):
-    """One real Gemini call. Returns the model's parsed JSON."""
-    prompt = prompt_for(incident, lessons)
-    key, model = os.environ["GEMINI_API_KEY"], \
-        os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
-    try:  # preferred: the official Gemini library, if installed
-        from google import genai
-        reply = genai.Client(api_key=key).models.generate_content(
-            model=model, contents=prompt,
-            config={"temperature": 0, "response_mime_type": "application/json"})
-        return json.loads(reply.text)
-    except ImportError:  # same API over REST, zero dependencies
-        req = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent",
-            data=json.dumps({"contents": [{"parts": [{"text": prompt}]}],
-                             "generationConfig": {"temperature": 0,
-                                                  "responseMimeType": "application/json"}}).encode(),
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = json.loads(r.read())
-        return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
 
 
 def diagnose(incident, lessons, llm):
@@ -236,17 +211,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("command", nargs="?", default="demo",
                         choices=["demo", "eval"])
-    default = ("muse" if os.environ.get("MODEL_API_KEY") else
-               "gemini" if os.environ.get("GEMINI_API_KEY") else "mock")
-    parser.add_argument("--llm", choices=["muse", "gemini", "mock"],
-                        default=default)
+    parser.add_argument("--llm", choices=["muse", "mock"],
+                        default="muse" if os.environ.get("MODEL_API_KEY") else "mock")
     args = parser.parse_args(argv)
-    for mode, var in [("muse", "MODEL_API_KEY"), ("gemini", "GEMINI_API_KEY")]:
-        if args.llm == mode and not os.environ.get(var):
-            sys.exit(f"{var} not set. Copy .env.example to .env and add "
-                     "your key, or run with --llm mock.")
+    if args.llm == "muse" and not os.environ.get("MODEL_API_KEY"):
+        sys.exit("MODEL_API_KEY not set. Copy .env.example to .env and add "
+                 "your key, or run with --llm mock.")
     print(f"LLM: {args.llm}")
-    llm = {"muse": muse_llm, "gemini": gemini_llm, "mock": mock_llm}[args.llm]
+    llm = muse_llm if args.llm == "muse" else mock_llm
     demo(llm) if args.command == "demo" else evaluate(llm)
     return 0
 
